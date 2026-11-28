@@ -12,7 +12,7 @@ defmodule Mix.Tasks.SpectreLedger.Doctor do
     format: :string,
     strict: :boolean,
     repo: :string,
-    namespace: :string,
+    table: :string,
     schema: :string,
     table_prefix: :string
   ]
@@ -40,18 +40,19 @@ defmodule Mix.Tasks.SpectreLedger.Doctor do
   end
 
   defp doctor_options!(opts) do
-    backend = backend!(opts[:backend] || "memory")
+    backend = backend!(opts[:backend] || if(opts[:repo], do: "postgres"))
 
-    [backend: backend]
+    []
+    |> put_option(:backend, backend)
     |> put_option(:repo, repo!(opts[:repo]))
-    |> put_option(:namespace, opts[:namespace])
+    |> put_option(:table, opts[:table])
     |> put_option(:schema, opts[:schema])
     |> put_option(:table_prefix, opts[:table_prefix])
   end
 
-  defp backend!("memory"), do: :memory
+  defp backend!(nil), do: nil
   defp backend!("postgres"), do: :postgres
-  defp backend!(_backend), do: fail("invalid_backend", "expected --backend memory or postgres")
+  defp backend!(_backend), do: fail("invalid_backend", "expected --backend postgres")
 
   defp format!("text"), do: :text
   defp format!("json"), do: :json

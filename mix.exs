@@ -14,7 +14,7 @@ defmodule SpectreLedger.MixProject do
       deps: deps(),
       test_coverage: [summary: [threshold: 90]],
       test_ignore_filters: [&String.starts_with?(&1, "test/support/")],
-      description: "Append-only durable checkpoint and boundary-receipt ledger for Spectre.",
+      description: "AgentServer checkpoint storage and canonical GAM history for Spectre.",
       package: package(),
       docs: docs(),
       dialyzer: [plt_add_apps: [:mix, :ecto_sql]],

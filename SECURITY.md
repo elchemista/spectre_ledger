@@ -6,6 +6,10 @@ Please report suspected vulnerabilities privately through the repository's
 security advisory channel. Do not include credentials, production checkpoints,
 or customer data in a public issue.
 
+## Historical Instance format
+
+The following notes describe previous releases. Current coordination checkpoints are stored through ServerStore. Spectre.GAM.History reads the canonical GAM journal. The current API is documented in the [AgentServer guide](docs/SPECTRE_0_4.md).
+
 ## Trust boundaries
 
 Ledger checkpoints, boundary receipts, staged receipt payloads, and bundles can

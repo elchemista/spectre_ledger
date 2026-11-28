@@ -47,7 +47,7 @@ have matching durability. Without custom storage, Spectre supplies a coherent
 checkpoint/journal automatically.
 The Store does not supply a GAM scope, invent mandates or approve a Candidate.
 Do not confuse coordination/journal persistence with an immutable GAM evidence
-archive or the legacy `Spectre.Instance.CheckpointStore` adapter.
+archive.
 
 ## Optional Stack-owned lifecycle
 
@@ -93,8 +93,7 @@ file for inspection and perform host-controlled recovery; do not silently trunca
 
 Deletion is a tombstone until compaction. Compaction removes old payload bytes from
 the active file, not filesystem snapshots, backups or physical storage. Apply the
-host's retention controls separately. The legacy PostgreSQL/Memory archive backends remain
-[separate Instance APIs](INSTANCE_ARCHIVES.md). The PostgreSQL coordination
+host's retention controls separately. The PostgreSQL coordination
 adapter below implements the AgentServer Store contract directly.
 
 ## Mounted Skill runtimes
@@ -138,7 +137,7 @@ local command journal. Store lifetime belongs to the Stack, not an individual Se
 ### Canonical GAM history in PostgreSQL
 
 The coordination Store implements optional `gam_domain/1`, returning the existing
-`Spectre.GAM.Ledger.Store.Postgres` adapter and `Spectre.Ledger.DomainStore` on
+`Spectre.GAM.History` adapter and `Spectre.Ledger.DomainStore` on
 the same Repo. `gam_ledger/1` remains available for history-only callers. Select
 `gam: [storage: :ledger]` on an AgentServer with a stable identity and this active
 Stack resource. No duplicate history behavior or Repo process is needed.
@@ -148,7 +147,7 @@ coordination DDL above:
 
 ```elixir
 {:ok, %{up: up, down: down}} =
-  Spectre.GAM.Ledger.Store.Postgres.migration_sql(
+  Spectre.GAM.History.migration_sql(
     schema: "public", table_prefix: "spectre_gam")
 # In the migration's up/0: Enum.each(up, &execute/1).
 # In down/0: Enum.each(down, &execute/1); dropping history is destructive.
@@ -198,7 +197,7 @@ use `{:ledger, {Adapter, opts}}`; file ServerStore returns `:not_configured` fro
 `gam_ledger/1` and continues to use explicit disk authority.
 
 The Domain publishes individual current records through
-`Spectre.GAM.Domain.Projection.Store`: foundation metadata, authorities, scopes,
+`Spectre.GAM.Projection`: foundation metadata, authorities, scopes,
 Acts, Decisions, Evidence, Presentations, Outcomes, Duties, consumed nonces,
 Meter and dispatch state. The head and row changes commit atomically after the
 canonical batch is verified. Pages and exact multi-key reads require the exact
@@ -212,15 +211,15 @@ derived tables are rebuilt; history is untouched. This prevents a corrupt saved
 projection from becoming authority. Kernel/Fold semantics remain shared with audit.
 
 ```elixir
-alias Spectre.GAM.Domain.Projection.{Rows, Store}
+alias Spectre.GAM.Projection
 {:ok, %{projection: projection}} = Spectre.Ledger.ServerStore.gam_domain(store)
-{:ok, %{handle: handle, cursor: cursor}} = Store.head(projection, domain_ref)
-{:ok, records, next} = Store.page(projection, handle, cursor, :acts, limit: 20)
-decoded = Enum.map(records, fn {key, bytes} -> {key, Rows.decode(bytes)} end)
+{:ok, %{handle: handle, cursor: cursor}} = Projection.head(projection, domain_ref)
+{:ok, records, next} = Projection.page(projection, handle, cursor, :acts, limit: 20)
+decoded = Enum.map(records, fn {key, bytes} -> {key, Projection.decode(bytes)} end)
 ```
 
 These are trusted host-side reads, not redacted public diagnostics. Values may
-contain sensitive operation material. `Rows.decode/1` accepts only fixed GAM
+contain sensitive operation material. `Projection.decode/1` accepts only fixed GAM
 record types; it does not deserialize runtime capabilities. A changed generation
 or revision invalidates previous cursors. Startup performs no schema DDL.
 

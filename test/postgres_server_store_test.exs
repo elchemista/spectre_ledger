@@ -7,11 +7,9 @@ end
 defmodule SpectreLedger.PostgresServerStoreTest do
   use ExUnit.Case, async: false
   alias Ecto.Adapters.SQL
-  alias Spectre.GAM.Canonical.Value
-  alias Spectre.GAM.Domain.Projection
-  alias Spectre.GAM.Domain.Projection.Rows
-  alias Spectre.GAM.Domain.Projection.Store, as: ProjectionStore
-  alias Spectre.GAM.Ledger
+  alias Spectre.GAM.Value
+  alias Spectre.GAM.Projection, as: ProjectionStore
+  alias Spectre.GAM.History
   alias Spectre.Ledger.ServerStore
   alias Spectre.Ledger.ServerStore.Postgres
   alias Spectre.Server.Checkpoint
@@ -20,7 +18,6 @@ defmodule SpectreLedger.PostgresServerStoreTest do
   alias SpectreLedger.TestPostgresCluster, as: Cluster
 
   defmodule MemoryRecovery do
-    @behaviour Spectre.GAM.Domain.Recovery.Policy
     def check(_, _), do: :ok
 
     def recover(incident, _) do
@@ -112,7 +109,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     Enum.each(statements, &SQL.query!(Repo, &1, [], log: false))
 
     {:ok, %{up: statements}} =
-      Spectre.GAM.Ledger.Store.Postgres.migration_sql(table_prefix: table <> "_gam")
+      History.migration_sql(table_prefix: table <> "_gam")
 
     Enum.each(statements, &SQL.query!(Repo, &1, [], log: false))
     opts = [backend: :postgres, repo: Repo, table: table, gam_table_prefix: table <> "_gam"]
@@ -122,6 +119,21 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
     Enum.each(projection, &SQL.query!(Repo, &1, [], log: false))
     %{store: start_supervised!({ServerStore, opts}), opts: opts, table: table}
+  end
+
+  test "the read-only doctor probes coordination, history and projection tables", c do
+    opts = [backend: :postgres, repo: Repo, table: c.table, table_prefix: c.table <> "_gam"]
+    assert {:ok, report} = Spectre.Ledger.Doctor.run(opts)
+
+    assert Enum.any?(
+             report.checks,
+             &(&1.code == :storage_tables_present and &1.details.table_count == 5)
+           )
+
+    assert {:ok, missing} =
+             Spectre.Ledger.Doctor.run(Keyword.put(opts, :table, c.table <> "_missing"))
+
+    assert Enum.any?(missing.checks, &(&1.code == :storage_tables_missing))
   end
 
   test "unique insertion, fenced transitions and tombstones survive adapter restart", c do
@@ -356,6 +368,12 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert {:error, _} = Postgres.list(c.store, {:corrupt})
   end
 
+  defp persisted_projection(managed) do
+    {:ok, snapshot} = History.load(managed.store, managed.refs.domain)
+    {:ok, projection} = History.replay(snapshot)
+    projection
+  end
+
   defp await_query(store, attempts \\ 100)
 
   defp await_query(store, 0),
@@ -387,16 +405,15 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
   test "Domain projection updates roll back atomically and reject stale or uncommitted revisions",
        c do
-    alias Spectre.GAM.Ledger
     domain = "projection-atomic"
     assert {:ok, %{ledger: ledger, projection: projection}} = ServerStore.gam_domain(c.store)
 
     assert {:ok, 1} =
-             Ledger.Store.append(ledger, domain, "one", [%{"fixture" => 1}], 0, recorded_at: 1)
+             History.append(ledger, domain, "one", [%{"fixture" => 1}], 0, recorded_at: 1)
 
-    assert {:ok, first} = Ledger.Store.head(ledger, domain)
+    assert {:ok, first} = History.head(ledger, domain)
     assert {:ok, handle} = ProjectionStore.open(projection, domain)
-    zero = %{revision: 0, head_digest: Ledger.Entry.genesis_digest()}
+    zero = %{revision: 0, head_digest: History.genesis_digest()}
 
     # Fail after one SQL chunk was written; the whole transaction must roll back.
     invalid = for n <- 1..100, do: {:put, {:acts, n}, %{n: n}}
@@ -423,7 +440,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
              ProjectionStore.fetch(projection, handle, first, [{:acts, "a"}, {:acts, "missing"}])
 
     assert map_size(rows) == 1
-    assert {:ok, %{n: 1}} = Rows.decode(rows[{:acts, "a"}])
+    assert {:ok, %{n: 1}} = ProjectionStore.decode(rows[{:acts, "a"}])
 
     assert {:ok, :ok} =
              Repo.transaction(fn ->
@@ -436,9 +453,9 @@ defmodule SpectreLedger.PostgresServerStoreTest do
              end)
 
     assert {:ok, 2} =
-             Ledger.Store.append(ledger, domain, "two", [%{"fixture" => 2}], 1, recorded_at: 2)
+             History.append(ledger, domain, "two", [%{"fixture" => 2}], 1, recorded_at: 2)
 
-    assert {:ok, second} = Ledger.Store.head(ledger, domain)
+    assert {:ok, second} = History.head(ledger, domain)
 
     assert :ok =
              ProjectionStore.commit(projection, handle, first, second, [{:delete, {:acts, "a"}}])
@@ -457,15 +474,14 @@ defmodule SpectreLedger.PostgresServerStoreTest do
   end
 
   test "a projection reader keeps a consistent snapshot without blocking the next commit", c do
-    alias Spectre.GAM.Ledger
     domain = "projection-snapshot"
     {:ok, %{ledger: ledger, projection: projection}} = ServerStore.gam_domain(c.store)
-    {:ok, 1} = Ledger.Store.append(ledger, domain, "one", [%{"fixture" => 1}], 0, recorded_at: 1)
-    {:ok, first} = Ledger.Store.head(ledger, domain)
-    {:ok, 2} = Ledger.Store.append(ledger, domain, "two", [%{"fixture" => 2}], 1, recorded_at: 2)
-    {:ok, second} = Ledger.Store.head(ledger, domain)
+    {:ok, 1} = History.append(ledger, domain, "one", [%{"fixture" => 1}], 0, recorded_at: 1)
+    {:ok, first} = History.head(ledger, domain)
+    {:ok, 2} = History.append(ledger, domain, "two", [%{"fixture" => 2}], 1, recorded_at: 2)
+    {:ok, second} = History.head(ledger, domain)
     {:ok, handle} = ProjectionStore.open(projection, domain)
-    zero = %{revision: 0, head_digest: Ledger.Entry.genesis_digest()}
+    zero = %{revision: 0, head_digest: History.genesis_digest()}
 
     assert :ok =
              ProjectionStore.commit(projection, handle, zero, first, [
@@ -500,9 +516,9 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
     send(reader.pid, :continue_snapshot)
     assert {:ok, rows} = Task.await(reader)
-    assert {:ok, %{n: 1}} = Rows.decode(rows[{:acts, "a"}])
+    assert {:ok, %{n: 1}} = ProjectionStore.decode(rows[{:acts, "a"}])
     assert {:ok, current} = ProjectionStore.fetch(projection, handle, second, [{:acts, "a"}])
-    assert {:ok, %{n: 2}} = Rows.decode(current[{:acts, "a"}])
+    assert {:ok, %{n: 2}} = ProjectionStore.decode(current[{:acts, "a"}])
   end
 
   def pause_snapshot(_, _, metadata, %{reader: reader, observer: observer, domain: domain}) do
@@ -561,7 +577,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
     managed = :sys.get_state(authority)
     monitor = Process.monitor(authority)
-    projection = Spectre.GAM.Domain.Sequencer.projection(managed.domain)
+    projection = persisted_projection(managed)
 
     request =
       Map.new(
@@ -641,13 +657,13 @@ defmodule SpectreLedger.PostgresServerStoreTest do
       start_supervised!({Spectre.Server.GAM.Managed, authority_opts}, id: :recovered_authority)
 
     recovered_state = :sys.get_state(recovered)
-    restored = Spectre.GAM.Domain.Sequencer.projection(recovered_state.domain)
+    restored = persisted_projection(recovered_state)
     assert restored.catalog.genesis == projection.catalog.genesis
     assert restored.revision == projection.revision
     assert restored.revocations == projection.revocations
     assert {:ok, revoked} = Spectre.Server.GAM.Managed.revoke(recovered)
     assert revoked.primary.act.class == "mandate.revoke"
-    assert {:ok, head} = Spectre.GAM.Ledger.Store.head(managed.store, managed.refs.domain)
+    assert {:ok, head} = History.head(managed.store, managed.refs.domain)
     assert head.revision > projection.revision
   end
 
@@ -732,7 +748,9 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     for server <- [client, owner] do
       managed = :sys.get_state(server).managed_owner
       assert :sys.get_state(managed).journal == {ServerStore, ledger}
-      assert {Spectre.GAM.Ledger.Store.Postgres, _} = :sys.get_state(managed).store
+      store = :sys.get_state(managed).store
+      assert {_, opts} = store
+      assert History.postgres(opts) == store
       assert :sys.get_state(managed).ledger == nil
     end
 
@@ -768,9 +786,9 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
     domain = client_view.opening.domain_ref
     assert {:ok, store} = ServerStore.gam_ledger(ledger)
-    assert {:ok, snapshot} = Spectre.GAM.Ledger.Store.load(store, domain, [])
-    assert {:ok, _} = Spectre.GAM.Ledger.verify_snapshot(snapshot)
-    assert {:ok, projection} = Spectre.GAM.Domain.Projection.replay(snapshot)
+    assert {:ok, snapshot} = History.load(store, domain, [])
+    assert {:ok, _} = History.verify_snapshot(snapshot)
+    assert {:ok, projection} = History.replay(snapshot)
     assert map_size(projection.acts) > 0
     assert map_size(projection.outcomes) > 0
     assert projection.revision == snapshot.revision
@@ -786,9 +804,9 @@ defmodule SpectreLedger.PostgresServerStoreTest do
                {:domain, :metadata}
              ])
 
-    assert {:ok, act} = Rows.decode(rows[{:acts, act_ref}])
+    assert {:ok, act} = ProjectionStore.decode(rows[{:acts, act_ref}])
     assert act == projection.acts[act_ref]
-    assert {:ok, metadata} = Rows.decode(rows[{:domain, :metadata}])
+    assert {:ok, metadata} = ProjectionStore.decode(rows[{:domain, :metadata}])
     assert metadata.catalog.genesis == projection.catalog.genesis
     assert {:ok, page, next} = ProjectionStore.page(persisted, handle, cursor, :acts, limit: 1)
     assert length(page) == 1
@@ -812,11 +830,11 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     )
 
     assert {:ok, damaged} = ProjectionStore.fetch(persisted, handle, cursor, [{:acts, act_ref}])
-    assert {:error, _} = Rows.decode(damaged[{:acts, act_ref}])
+    assert {:error, _} = ProjectionStore.decode(damaged[{:acts, act_ref}])
 
     recovered_client = start_supervised!({Spectre.Server, client_opts})
     managed = :sys.get_state(:sys.get_state(recovered_client).managed_owner)
-    recovered_projection = Spectre.GAM.Domain.Sequencer.projection(managed.domain)
+    recovered_projection = persisted_projection(managed)
     assert recovered_projection.catalog.genesis == projection.catalog.genesis
     assert recovered_projection.acts == projection.acts
     assert recovered_projection.outcomes == projection.outcomes
@@ -832,7 +850,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert {:ok, rows} =
              ProjectionStore.fetch(persisted, new_handle, new_cursor, [{:acts, act_ref}])
 
-    assert {:ok, ^act} = Rows.decode(rows[{:acts, act_ref}])
+    assert {:ok, ^act} = ProjectionStore.decode(rows[{:acts, act_ref}])
     Spectre.Server.receive_approval(recovered_client, decision)
     refute_receive {:opened, _}
   end
@@ -850,8 +868,8 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     authority = start_supervised!({Spectre.Server.GAM.Managed, authority_opts})
     managed = :sys.get_state(authority)
     assert {:ok, [evidence]} = Spectre.GAM.observe(managed.scope, Spectre.Input.new("past"))
-    assert {:ok, head} = Spectre.GAM.Domain.Sequencer.head(managed.domain)
-    encoded = Spectre.GAM.Canonical.Value.encode!(evidence.ref)
+    assert {:ok, head} = History.head(managed.store, managed.refs.domain)
+    encoded = Spectre.GAM.Value.encode!(evidence.ref)
 
     SQL.query!(
       Repo,
@@ -865,7 +883,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert {:error, {:domain_projection_record_missing, {:evidence, _}}} =
              GenServer.call(managed.domain, query)
 
-    assert {:ok, ^head} = Spectre.GAM.Domain.Sequencer.head(managed.domain)
+    assert {:ok, ^head} = History.head(managed.store, managed.refs.domain)
     assert :ok = Spectre.Server.GAM.Managed.recover_storage(authority, :retry)
 
     assert_receive {Spectre.Server.Runtime, nil, :gam_storage_recovered,
@@ -882,7 +900,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
              )
 
     assert evidence in view.evidence
-    assert {:ok, ^head} = Spectre.GAM.Domain.Sequencer.head(restored.domain)
+    assert {:ok, ^head} = History.head(restored.store, restored.refs.domain)
   end
 
   for loss <- [:batch, :entire_history] do
@@ -1021,7 +1039,6 @@ defmodule SpectreLedger.PostgresServerStoreTest do
   @tag timeout: 300_000
   test "Domain history grows in PostgreSQL while retained memory stays bounded", c do
     alias Spectre.GAM
-    alias Spectre.GAM.Domain.Sequencer
 
     Process.register(self(), __MODULE__)
 
@@ -1046,7 +1063,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     :ok =
       :telemetry.attach(
         handler,
-        [:spectre, :gam, :projection, :load],
+        ProjectionStore.load_event(),
         &__MODULE__.projection_metric/4,
         metrics
       )
@@ -1092,14 +1109,14 @@ defmodule SpectreLedger.PostgresServerStoreTest do
                log: false
              )
 
-    assert {:ok, head} = Sequencer.head(managed.domain)
+    assert {:ok, head} = History.head(managed.store, managed.refs.domain)
     assert :ok = Spectre.Server.GAM.Managed.close(authority)
 
     recovered =
       start_supervised!({Spectre.Server.GAM.Managed, authority_opts}, id: :memory_recovered)
 
     domain = :sys.get_state(recovered).domain
-    assert {:ok, ^head} = Sequencer.head(domain)
+    assert {:ok, ^head} = History.head(managed.store, managed.refs.domain)
     :erlang.garbage_collect(domain)
     assert :sys.get_state(domain).projection.evidence == %{}
 
@@ -1247,8 +1264,8 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     other_domain = Managed.info(other_state.managed_owner).domain
     other_session = Spectre.Server.status(other).session
     {:ok, %{ledger: ledger}} = ServerStore.gam_domain(c.store)
-    {:ok, old_head} = Ledger.Store.head(ledger, old_domain)
-    {:ok, other_head} = Ledger.Store.head(ledger, other_domain)
+    {:ok, old_head} = History.head(ledger, old_domain)
+    {:ok, other_head} = History.head(ledger, other_domain)
     old_key = {:managed_agent, old_domain}
     {:ok, old_checkpoint} = ServerStore.fetch(c.store, old_key)
 
@@ -1259,11 +1276,11 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert selected_domain != old_domain
     assert selected.history == []
     assert selected.opts[:checkpoint] == {ServerStore, c.store, {:managed_agent, selected_domain}}
-    assert {:ok, ^old_head} = Ledger.Store.head(ledger, old_domain)
+    assert {:ok, ^old_head} = History.head(ledger, old_domain)
     assert {:ok, ^old_checkpoint} = ServerStore.fetch(c.store, old_key)
-    assert {:ok, archived} = Ledger.Store.load(ledger, old_domain, [])
-    assert {:ok, _} = Ledger.verify_snapshot(archived)
-    assert {:ok, history} = Projection.replay(archived)
+    assert {:ok, archived} = History.load(ledger, old_domain, [])
+    assert {:ok, _} = History.verify_snapshot(archived)
+    assert {:ok, history} = History.replay(archived)
 
     assert Enum.any?(history.acts, fn {_, act} ->
              act.consequence["payload"] == %{url: "https://before-reset.test"}
@@ -1275,7 +1292,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert Managed.info(:sys.get_state(other).managed_owner).domain ==
              other_domain
 
-    assert {:ok, ^other_head} = Ledger.Store.head(ledger, other_domain)
+    assert {:ok, ^other_head} = History.head(ledger, other_domain)
     settled_input(target, "https://after-reset.test")
     new_key = {:managed_agent, selected_domain}
     assert {:ok, %{value: checkpoint}} = ServerStore.fetch(c.store, new_key)
@@ -1314,7 +1331,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     assert Managed.info(restored_state.managed_owner).domain == selected_domain
     assert restored_state.history == saved.history
     assert {:ok, ^old_checkpoint} = ServerStore.fetch(c.store, old_key)
-    assert {:ok, ^other_head} = Ledger.Store.head(ledger, other_domain)
+    assert {:ok, ^other_head} = History.head(ledger, other_domain)
 
     assert %{rows: [[3]]} =
              SQL.query!(Repo, "SELECT count(*) FROM \"#{c.table}_gam_projection_heads\"", [],
@@ -1334,7 +1351,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
     durable_session = Spectre.Server.status(server).session
     durable_domain = Managed.info(:sys.get_state(server).managed_owner).domain
     {:ok, %{ledger: ledger}} = ServerStore.gam_domain(c.store)
-    {:ok, durable_head} = Ledger.Store.head(ledger, durable_domain)
+    {:ok, durable_head} = History.head(ledger, durable_domain)
     pointer_key = {:spectre_server_session, original_domain}
     {:ok, pointer} = ServerStore.fetch(c.store, pointer_key)
 
@@ -1374,7 +1391,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
       end
 
     assert {:ok, ^pointer} = ServerStore.fetch(c.store, pointer_key)
-    assert {:ok, ^durable_head} = Ledger.Store.head(ledger, durable_domain)
+    assert {:ok, ^durable_head} = History.head(ledger, durable_domain)
     restored = start_supervised!({Spectre.Server, opts})
     assert Spectre.Server.status(restored).session == durable_session
     restored_state = :sys.get_state(restored)
@@ -1502,8 +1519,8 @@ defmodule SpectreLedger.PostgresServerStoreTest do
         assert [%{user: "https://fixture.test/agent/" <> suffix}] = saved.history
         assert suffix == Integer.to_string(id)
 
-        assert {:ok, snapshot} = Spectre.GAM.Ledger.Store.load(history, domain, [])
-        assert {:ok, projection} = Spectre.GAM.Domain.Projection.replay(snapshot)
+        assert {:ok, snapshot} = History.load(history, domain, [])
+        assert {:ok, projection} = History.replay(snapshot)
 
         operations =
           projection.acts

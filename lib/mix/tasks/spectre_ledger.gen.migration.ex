@@ -21,9 +21,6 @@ defmodule Mix.Tasks.SpectreLedger.Gen.Migration do
 
   use Mix.Task
 
-  alias Spectre.Ledger.Backend.Postgres.Migration
-  alias Spectre.Ledger.Backend.Postgres.Names
-
   @shortdoc "Generate the PostgreSQL Ledger migration"
   @switches [
     path: :string,
@@ -46,12 +43,14 @@ defmodule Mix.Tasks.SpectreLedger.Gen.Migration do
 
     naming_opts =
       [schema: Keyword.get(opts, :schema, "public")]
-      |> Keyword.put(:table_prefix, Keyword.get(opts, :table_prefix, "spectre_ledger"))
+      |> Keyword.put(:table_prefix, Keyword.get(opts, :table_prefix, "spectre_gam"))
 
-    with {:ok, _names} <- Names.new(naming_opts),
-         {:ok, up_sql} <- Migration.up_sql(naming_opts),
-         {:ok, down_sql} <- Migration.down_sql(naming_opts) do
-      generate(opts, up_sql, down_sql)
+    with {:ok, history} <- Spectre.GAM.History.migration_sql(naming_opts),
+         {:ok, projection} <- Spectre.Ledger.DomainStore.migration_sql(naming_opts),
+         coordination = [schema: naming_opts[:schema], table: "spectre_server_store"],
+         {:ok, up} <- Spectre.Ledger.ServerStore.Postgres.migration_sql(coordination),
+         {:ok, down} <- Spectre.Ledger.ServerStore.Postgres.drop_sql(coordination) do
+      generate(opts, up ++ history.up ++ projection.up, projection.down ++ history.down ++ down)
     else
       {:error, reason} -> Mix.raise("invalid PostgreSQL naming: #{inspect(reason)}")
     end

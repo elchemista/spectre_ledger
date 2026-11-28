@@ -15,7 +15,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
   Managed `storage: :ledger` obtains canonical history and the Domain read model
   through `gam_domain/1`. `gam_ledger/1` remains available for history-only callers.
   Both share this Repo/schema and `query_timeout`; `gam_table_prefix`
-  defaults to `"spectre_gam"`. Install `Spectre.GAM.Ledger.Store.Postgres.migration_sql/1`
+  defaults to `"spectre_gam"`. Install `Spectre.GAM.History.migration_sql/1`
   and `Spectre.Ledger.DomainStore.migration_sql/1` separately. Canonical GAM history
   is append-only; derived Domain records are also persisted with revision fencing.
   The live Domain retains authority roots and active work; archived records stay
@@ -23,7 +23,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
   """
   use GenServer
   @behaviour Spectre.Server.Store
-  alias Spectre.GAM.Canonical.Value
+  alias Spectre.GAM.Value
   alias Spectre.Ledger.ServerStore
   alias Spectre.Server.Store.Page
 
@@ -67,6 +67,12 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
     end
   end
 
+  @doc "DDL to remove coordination storage in an application-owned down migration."
+  def drop_sql(opts \\ []) do
+    with {:ok, names} <- names(opts),
+         do: {:ok, ["DROP TABLE #{names.table}", "DROP SEQUENCE #{names.sequence}"]}
+  end
+
   @impl true
   def init(config) do
     {:ok, supervisor} = Task.Supervisor.start_link()
@@ -88,7 +94,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
     with true <- Keyword.keyword?(opts) and Keyword.keys(opts) -- allowed == [],
          {:ok, names} <- names(opts),
          {:ok, namespace} <-
-           Spectre.GAM.Ledger.Store.Postgres.namespace(
+           Spectre.GAM.History.namespace(
              schema: Keyword.get(opts, :schema, "public"),
              table_prefix: Keyword.get(opts, :gam_table_prefix, "spectre_gam")
            ),
@@ -114,7 +120,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
          timeout: timeout,
          max_workers: workers,
          tasks: %{},
-         gam_ledger: {Spectre.GAM.Ledger.Store.Postgres, ledger_opts},
+         gam_ledger: Spectre.GAM.History.postgres(ledger_opts),
          gam_projection:
            {Spectre.Ledger.DomainStore,
             [

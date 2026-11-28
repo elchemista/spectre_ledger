@@ -11,7 +11,7 @@ and callback changes below. Satellite versions remain independent of core.
 | `checkpoint_store: Ledger.checkpoint_store(opts)` for an Instance | `checkpoint: {Ledger.ServerStore, store, key}` for an AgentServer |
 | Archive revision starts at a familiar sequential value | Treat Server Store revisions as opaque CAS tokens; fresh keys may start above 1 |
 | Read arbitrary raw checkpoint by helper key | Helper is fenced to current key and returns only metadata |
-| Append history or tombstones kept forever | Coordination log compacts; immutable archives remain the separate legacy API |
+| Append history or tombstones kept forever | Coordination logs compact independently of canonical GAM history |
 | Earlier SPLS1/SPLS2 checkpoint-v1 file | Read compatibly; compaction upgrades marker and retains global revision fences |
 
 Keep routes in the Agent and move execution callbacks to
@@ -22,12 +22,7 @@ checkpoint changes; old Instance snapshots are not AgentServer snapshots.
 
 ## What remains available
 
-Ledger retains the Instance checkpoint and boundary-receipt archives, including Memory/PostgreSQL backends, bundles and receipt inspection. They are separate from the compacting AgentServer `ServerStore`; options and revision formats are not interchangeable.
-
-See the [retained reference](INSTANCE_ARCHIVES.md) for these APIs and
-[0.4 helper/lifecycle contracts](SPECTRE_0_4.md) for the new integration. Migration
-is an ownership/API change, not a promise that every legacy convenience now
-implicitly routes through AgentServer or GAM.
+Current coordination checkpoints are stored through ServerStore. Spectre.GAM.History reads the canonical GAM journal. Existing Instance archives require their original package version.
 
 ## Skill Servers
 

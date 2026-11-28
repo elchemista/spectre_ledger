@@ -9,12 +9,11 @@ defmodule Spectre.Ledger.DomainStore do
   reads require the exact generation/revision in one repeatable-read snapshot.
   Inside an existing host transaction they retain its isolation and shared head lock.
   """
-  @behaviour Spectre.GAM.Domain.Projection.Store
+  @behaviour Spectre.GAM.Projection
   alias Ecto.Adapters.SQL
-  alias Spectre.GAM.Canonical.Value
-  alias Spectre.GAM.Domain.Projection.Rows
-  alias Spectre.GAM.Domain.Projection.IndexRows
-  alias Spectre.GAM.Ledger.Entry
+  alias Spectre.GAM.Value
+  alias Spectre.GAM.Projection
+  alias Spectre.GAM.History
 
   @impl true
   def open(domain, opts) when is_binary(domain) and byte_size(domain) > 0 do
@@ -30,7 +29,7 @@ defmodule Spectre.Ledger.DomainStore do
       query!(
         config,
         "INSERT INTO #{config.heads} (domain_ref,generation,revision,head_digest) VALUES ($1,$2,0,$3) ON CONFLICT (domain_ref) DO UPDATE SET generation=EXCLUDED.generation,revision=0,head_digest=EXCLUDED.head_digest",
-        [domain, generation, Entry.genesis_digest()]
+        [domain, generation, History.genesis_digest()]
       )
 
       query!(config, "DELETE FROM #{config.rows} WHERE domain_ref=$1", [domain])
@@ -70,7 +69,7 @@ defmodule Spectre.Ledger.DomainStore do
       lock!(config, handle, before, "UPDATE")
 
       unless is_integer(next.revision) and next.revision > before.revision and
-               Spectre.GAM.Portable.sha256_digest?(next.head_digest),
+               History.valid_digest?(next.head_digest),
              do: abort(config, :invalid_projection_advance)
 
       # Confirm the target exists in the same canonical Domain history. This is
@@ -247,14 +246,14 @@ defmodule Spectre.Ledger.DomainStore do
   end
 
   defp encode_put!(config, {:put, {collection, key}, value}) do
-    with {:ok, bytes} <- Rows.encode(value), {:ok, identity} <- Value.encode(key) do
+    with {:ok, bytes} <- Projection.encode(value), {:ok, identity} <- Value.encode(key) do
       group =
-        if collection == :record_refs, do: elem(key, 0), else: IndexRows.group(collection, key)
+        if collection == :record_refs, do: elem(key, 0), else: Projection.group(collection, key)
 
       lookup = if is_nil(group), do: nil, else: Value.encode!(group)
 
       {collection!(config, collection), identity, bytes, lookup,
-       IndexRows.position(collection, key)}
+       Projection.position(collection, key)}
     else
       {:error, reason} -> abort(config, reason)
     end
@@ -275,7 +274,7 @@ defmodule Spectre.Ledger.DomainStore do
   end
 
   defp collection!(config, collection) do
-    if collection in Rows.collections(),
+    if collection in Projection.collections(),
       do: Atom.to_string(collection),
       else: abort(config, :invalid_projection_collection)
   end
@@ -317,9 +316,7 @@ defmodule Spectre.Ledger.DomainStore do
 
   defp names(opts) do
     with {:ok, ns} <-
-           Spectre.GAM.Ledger.Store.Postgres.namespace(
-             Keyword.take(opts, [:schema, :table_prefix])
-           ),
+           Spectre.GAM.History.namespace(Keyword.take(opts, [:schema, :table_prefix])),
          true <- byte_size(ns.table_prefix) <= 46 do
       prefix = "\"#{ns.schema}\".\"#{ns.table_prefix}"
 

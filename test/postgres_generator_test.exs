@@ -2,8 +2,6 @@ defmodule SpectreLedger.PostgresGeneratorTest do
   use ExUnit.Case, async: false
 
   alias Mix.Tasks.SpectreLedger.Gen.Migration, as: Generator
-  alias Spectre.Ledger.Backend.Postgres.Migration
-  alias Spectre.Ledger.Backend.Postgres.Names
 
   test "generator embeds validated SQL without a runtime Ledger dependency" do
     root = temporary_directory!("generator")
@@ -26,9 +24,9 @@ defmodule SpectreLedger.PostgresGeneratorTest do
       assert File.regular?(path)
       source = File.read!(path)
       assert source =~ "defmodule CreateSpectreLedger20260813010203"
-      assert source =~ ~s(\\\"audit\\\".\\\"spectre_history_entries\\\")
-      assert source =~ ~s(\\\"audit\\\".\\\"spectre_history_receipt_entries\\\")
-      assert source =~ "inference_attempt_terminal"
+      assert source =~ ~s(\\\"audit\\\".\\\"spectre_history_batches\\\")
+      assert source =~ ~s(\\\"audit\\\".\\\"spectre_history_projection_rows\\\")
+      assert source =~ "spectre_server_store"
       refute source =~ "Spectre.Ledger.Backend"
       assert {:ok, _ast} = Code.string_to_quoted(source)
 
@@ -70,19 +68,8 @@ defmodule SpectreLedger.PostgresGeneratorTest do
   end
 
   test "migration SQL options are closed and unambiguous" do
-    assert {:ok, _default_up} = Migration.up_sql()
-    assert {:error, :invalid_postgres_naming_options} = Migration.up_sql(unknown: true)
-
-    assert {:error, :invalid_postgres_naming_options} =
-             Migration.up_sql(schema: "public", schema: "audit")
-
-    assert {:error, :invalid_postgres_naming_options} = Migration.down_sql([:not_keyword])
-
-    assert {:error, :invalid_postgres_naming_options} =
-             Names.new(:invalid)
-
-    assert {:error, {:invalid_postgres_identifier, :schema}} =
-             Names.new(schema: String.duplicate("a", 64))
+    assert {:ok, %{up: [_ | _], down: [_ | _]}} = Spectre.GAM.History.migration_sql([])
+    assert {:error, _} = Spectre.GAM.History.migration_sql(schema: "bad;schema")
   end
 
   test "generator rejects invalid invocations and overwrites only with force" do

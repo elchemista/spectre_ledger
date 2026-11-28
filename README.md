@@ -6,10 +6,6 @@ and GAM journal values with CAS revisions. The file backend provides checksums,
 synced writes and atomic compaction; the PostgreSQL backend uses a host-owned
 Ecto Repo, asynchronous queries and indexed pages without caching historical rows. It is a storage port; it does not become another agent runtime.
 
-The package also retains **separate Instance checkpoint and receipt archives**,
-Memory/PostgreSQL adapters and verified bundles. Those append-only archive APIs
-are useful directly, but their formats and options are not the AgentServer Store.
-
 ## Where Ledger fits
 
 The Server owns execution and checkpoints; GAM owns authority and admission.
@@ -106,7 +102,7 @@ reads wait for a busy Store. Corrupt/torn logs fail closed for operator inspecti
 
 Compaction is not forensic erasure of filesystem snapshots or backups. The
 [Store and recovery guide](docs/SPECTRE_0_4.md) covers format upgrades, GAM journal
-configuration, Stack-owned resources and the distinct legacy archive contracts.
+configuration and Stack-owned resources.
 
 Configured Ledger Stack resources are discovered automatically for Managed GAM
 coordination and approval inboxes. Database history is retained; there is no
@@ -131,7 +127,6 @@ neither requires one database connection or one Repo per agent.
 
 - [AgentServer integration, helpers and authority](docs/SPECTRE_0_4.md)
 - [Migration from the 0.3 integration](docs/MIGRATING_TO_0_4.md)
-- [Standalone and retained runtime reference](docs/INSTANCE_ARCHIVES.md)
 - [Public API](docs/PUBLIC_API.md) and [changelog](CHANGELOG.md)
 - [Governed Act Model](https://spectre.guide/en/governed-act-model) and [core tool lifecycle](https://github.com/elchemista/spectre/blob/0.4.0/docs/STACK_TOOLS.md)
 
