@@ -3,11 +3,11 @@ defmodule SpectreLedger.PackageContractTest do
   alias Spectre.Stack.Conformance, as: StackConformance
   alias Spectre.Stack.Installable
 
-  test "package manifest conforms against Spectre 0.4.0" do
+  test "package manifest declares compatibility with Spectre" do
     assert {:ok, package} = Installable.verify(Spectre.Ledger)
     assert package.id == :spectre_ledger
-    assert package.version == "0.1.0"
-    assert package.spectre == "~> 0.4.0"
+    assert package.version == "0.1.1"
+    assert package.spectre == "~> 0.4.2 or ~> 0.5.0"
     assert package.agent_extensions == []
     assert package.operations == []
     assert package.actions == []

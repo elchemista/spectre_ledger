@@ -2,11 +2,11 @@ defmodule SpectreLedger.HexReleaseContractTest do
   use ExUnit.Case, async: false
 
   @root Path.expand("..", __DIR__)
-  @version "0.1.0"
-  @spectre_requirement "~> 0.4.0"
+  @version "0.1.1"
+  @spectre_requirement "~> 0.4.2 or ~> 0.5.0"
   @documentation_files ["README.md", "CHANGELOG.md", "SECURITY.md"] ++
                          Path.wildcard("docs/*.md", match_dot: true)
-  test "Mix and Hex metadata describe the 0.1.0 release for Spectre 0.4.0" do
+  test "Mix and Hex metadata describe the 0.1.1 release" do
     config = Mix.Project.config()
     assert config[:docs][:source_ref] == config[:version]
     package = Keyword.fetch!(config, :package)
@@ -121,7 +121,7 @@ defmodule SpectreLedger.HexReleaseContractTest do
     refute "mix.lock" in files
   end
 
-  test "local Spectre override is development-only and stays on 0.4.0" do
+  test "local Spectre override is compatible with the published requirement" do
     assert File.read!(Path.join(@root, "mix.exs")) =~
              ~s({:spectre, "#{@spectre_requirement}"})
 

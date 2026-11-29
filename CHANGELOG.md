@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Support Spectre 0.5.0 from Hex and Spectre 0.4.2 source checkouts.
+- Keep AgentServer checkpoints and canonical GAM history on Spectre’s public APIs.
+- Remove the legacy Instance archive runtime. Use Ledger 0.1.0 for those archives.
+
 ## 0.1.0 — 2026-11-17
 
 ### Added

@@ -23,13 +23,13 @@ persistent projection adapter, Spectre can continue in its ordinary RAM mode.
 
 ## Installation
 
-Add the packages to your application:
+Add Spectre from Hex and Ledger from GitHub to your application.
 
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.4.0"},
-    {:spectre_ledger, "~> 0.1.0"}
+    {:spectre, "~> 0.4.2 or ~> 0.5.0"},
+    {:spectre_ledger, github: "elchemista/spectre_ledger", branch: "main"}
   ]
 end
 ```
@@ -128,15 +128,15 @@ neither requires one database connection or one Repo per agent.
 - [AgentServer integration, helpers and authority](docs/SPECTRE_0_4.md)
 - [Migration from the 0.3 integration](docs/MIGRATING_TO_0_4.md)
 - [Public API](docs/PUBLIC_API.md) and [changelog](CHANGELOG.md)
-- [Governed Act Model](https://spectre.guide/en/governed-act-model) and [core tool lifecycle](https://github.com/elchemista/spectre/blob/0.4.0/docs/STACK_TOOLS.md)
+- [Governed Act Model](https://spectre.guide/en/governed-act-model) and [core tool lifecycle](https://github.com/elchemista/spectre/blob/refs/tags/0.5.0/docs/STACK_TOOLS.md)
 
-## Use inside a reusable Skill
+## Use inside a reusable Activity
 
-The generated `ledger` helper also works in Skill Server callbacks using the same
+The generated `ledger` helper also works in callbacks for mounted AgentServers using the same
 Stack. Each mount has its own process, state and checkpoint; governed operations
 share the root AgentServer's GAM Domain and must satisfy both root operations
 and mount `governed:` permissions. Ledger and Lab helpers inspect only the calling Server checkpoint. See the
-[core Skill guide](https://github.com/elchemista/spectre/blob/0.4.0/docs/SKILLS.md) for ownership and consent.
+[core Activity guide](https://github.com/elchemista/spectre/blob/refs/tags/0.5.0/docs/ACTIVITY_MOUNTS.md) for ownership and consent.
 
 ## Contributing
 

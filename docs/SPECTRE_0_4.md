@@ -1,4 +1,4 @@
-# Ledger with Spectre 0.4 AgentServer
+# Ledger with Spectre AgentServer
 
 [README](../README.md) · [Migration](MIGRATING_TO_0_4.md) · [Public API](PUBLIC_API.md)
 
