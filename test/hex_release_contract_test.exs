@@ -2,11 +2,11 @@ defmodule SpectreLedger.HexReleaseContractTest do
   use ExUnit.Case, async: false
 
   @root Path.expand("..", __DIR__)
-  @version "0.1.1"
+  @version "0.1.2"
   @spectre_requirement "~> 0.4.2 or ~> 0.5.0"
   @documentation_files ["README.md", "CHANGELOG.md", "SECURITY.md"] ++
                          Path.wildcard("docs/*.md", match_dot: true)
-  test "Mix and Hex metadata describe the 0.1.1 release" do
+  test "Mix and Hex metadata describe the 0.1.2 release" do
     config = Mix.Project.config()
     assert config[:docs][:source_ref] == config[:version]
     package = Keyword.fetch!(config, :package)

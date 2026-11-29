@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1
+## 0.1.2
 
 - Support Spectre 0.5.0 from Hex and Spectre 0.4.2 source checkouts.
 - Keep AgentServer checkpoints and canonical GAM history on Spectre’s public APIs.

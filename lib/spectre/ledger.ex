@@ -26,7 +26,7 @@ defmodule Spectre.Ledger do
 
   use Spectre.Stack.Installable,
     id: :spectre_ledger,
-    version: "0.1.1",
+    version: "0.1.2",
     contract: 1,
     spectre: "~> 0.4.2 or ~> 0.5.0",
     resources: [{:spectre_ledger, :server_store}],
@@ -38,7 +38,7 @@ defmodule Spectre.Ledger do
       }
     }
 
-  @version "0.1.1"
+  @version "0.1.2"
 
   @impl Spectre.Stack.Installable
   def tools(config), do: Spectre.Ledger.ServerTool.tools(config)

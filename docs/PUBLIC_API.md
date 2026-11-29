@@ -1,8 +1,8 @@
-# Spectre Ledger public API — 0.1.1
+# Spectre Ledger public API — 0.1.2
 
 [Current README](../README.md) · [AgentServer integration](SPECTRE_0_4.md) · [Migration](MIGRATING_TO_0_4.md)
 
-This file is the normative public API manifest for Spectre Ledger `0.1.1`,
+This file is the normative public API manifest for Spectre Ledger `0.1.2`,
 which targets Spectre `~> 0.4.2 or ~> 0.5.0`. Compatibility guarantees apply only to the
 modules and callables listed below. Anything absent from this manifest is an
 implementation detail, even when exported by the BEAM.
