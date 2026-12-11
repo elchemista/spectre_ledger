@@ -17,8 +17,30 @@ defmodule SpectreLedger.TestPostgresCluster do
     initialize!(repo, root, data, socket, port)
   end
 
+  # Some build environments allow loopback but disable Unix domain sockets.
+  def server_options(socket, port) do
+    if System.get_env("SPECTRE_LEDGER_PG_TCP") == "1",
+      do: "-F -k '' -p #{port} -h 127.0.0.1",
+      else: "-F -k #{socket} -p #{port} -h ''"
+  end
+
+  defp connection_options(root, socket) do
+    if System.get_env("SPECTRE_LEDGER_PG_TCP") == "1" do
+      password = Base.url_encode64(:crypto.strong_rand_bytes(32))
+      path = Path.join(root, "password")
+      File.write!(path, password <> "\n")
+
+      {["--auth-host=scram-sha-256", "--auth-local=trust", "--pwfile=" <> path],
+       [hostname: "127.0.0.1", password: password]}
+    else
+      {["--auth=trust"], [socket_dir: socket]}
+    end
+  end
+
   defp initialize!(repo, root, data, socket, port) do
-    run!("initdb", ["-D", data, "--encoding=UTF8", "--no-locale", "--auth=trust"])
+    {auth, connection} = connection_options(root, socket)
+
+    run!("initdb", ["-D", data, "--encoding=UTF8", "--no-locale", "--username=ledger_test" | auth])
 
     run!("pg_ctl", [
       "-D",
@@ -26,15 +48,14 @@ defmodule SpectreLedger.TestPostgresCluster do
       "-l",
       Path.join(root, "postgres.log"),
       "-o",
-      "-F -k #{socket} -p #{port} -h ''",
+      server_options(socket, port),
       "-w",
       "start"
     ])
 
     repo_options = [
       database: "postgres",
-      username: System.get_env("USER") || "dev",
-      socket_dir: socket,
+      username: "ledger_test",
       port: port,
       pool_size: 12,
       queue_target: 5_000,
@@ -42,7 +63,7 @@ defmodule SpectreLedger.TestPostgresCluster do
       show_sensitive_data_on_connection_error: false
     ]
 
-    start_repo!(repo, repo_options, root, data, socket, port)
+    start_repo!(repo, connection ++ repo_options, root, data, socket, port)
   rescue
     exception ->
       stop_postgres(data)

@@ -160,3 +160,29 @@ See [profiling and operational setup](docs/SPECTRE_0_4.md) before changing stora
 The [LiveView playground](https://github.com/elchemista/demo_spectre) demonstrates
 Spectre and its packages. [spectre.guide](https://spectre.guide) explains GAM and
 provides usage articles. Package versions are independent of Spectre core.
+
+## Reproducing the Spectre 0.5 Activity profile
+
+Use a local Spectre checkout, Elixir 1.19+, OTP 28+ and PostgreSQL tools
+(`initdb`, `pg_ctl` and `postgres`) on PATH. Run as an unprivileged user.
+
+```sh
+export MIX_ENV=test SPECTRE_PATH=../spectre
+mix deps.get
+mix test --warnings-as-errors
+PROFILE_BATCHES=3 PROFILE_BATCH_SIZE=25 PROFILE_IDLE_MS=100 \
+  PROFILE_OUTPUT="$PWD/tmp/profile" mix run bench/otp_profile.exs
+```
+
+The fixture starts a disposable cluster on a Unix socket. When a build host
+disables Unix sockets, set `SPECTRE_LEDGER_PG_TCP=1` for the tests and profile.
+That mode listens on IPv4 loopback with an ephemeral SCRAM password.
+`report.md` and `processes.json` contain measurements from this run.
+
+A sample with Elixir 1.19.5, OTP 28, four schedulers and PostgreSQL 17.12
+on loopback completed 75 synthetic inbox requests and four real approvals
+between two local domains. The measured interval was 4,737 ms including
+sampling and idle waits. Process counts were 208 at baseline, 229 after
+each batch and 208 after teardown. Both gates had zero outstanding I/O
+and deliveries before teardown. This is a regression fixture with forced
+garbage collection. Size production workloads separately.

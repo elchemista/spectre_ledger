@@ -636,7 +636,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
             "-l",
             Path.join(c.cluster.root, "postgres.log"),
             "-o",
-            "-F -k #{c.cluster.socket} -p #{c.cluster.port} -h ''",
+            SpectreLedger.TestPostgresCluster.server_options(c.cluster.socket, c.cluster.port),
             "-w",
             "start"
           ],
@@ -1025,7 +1025,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
             "-l",
             Path.join(c.cluster.root, "postgres.log"),
             "-o",
-            "-F -k #{c.cluster.socket} -p #{c.cluster.port} -h ''",
+            SpectreLedger.TestPostgresCluster.server_options(c.cluster.socket, c.cluster.port),
             "-w",
             "start"
           ],
@@ -1382,7 +1382,7 @@ defmodule SpectreLedger.PostgresServerStoreTest do
               "-l",
               Path.join(c.cluster.root, "postgres.log"),
               "-o",
-              "-F -k #{c.cluster.socket} -p #{c.cluster.port} -h ''",
+              SpectreLedger.TestPostgresCluster.server_options(c.cluster.socket, c.cluster.port),
               "-w",
               "start"
             ],

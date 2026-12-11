@@ -40,7 +40,7 @@ defmodule SpectreOTPProfile.Effect do
 end
 
 defmodule SpectreOTPProfile.Effects do
-  use Spectre.Stack.Installable, id: :profile_effects, version: "0.1.0", spectre: "~> 0.4.0"
+  use Spectre.Stack.Installable, id: :profile_effects, version: "0.1.0", spectre: "~> 0.5.0"
 
   def effects(_),
     do: %{
@@ -76,8 +76,8 @@ defmodule SpectreOTPProfile.App do
     do: put_private(ctx, :approval_events, Map.get(ctx.private, :approval_events, 0) + 1)
 end
 
-defmodule SpectreOTPProfile.Skill do
-  use Spectre.Skill, id: :browser, server: SpectreOTPProfile.App
+defmodule SpectreOTPProfile.Activity do
+  use Spectre.Activity, id: :browser, server: SpectreOTPProfile.App
 
   flow :browse do
     on(:open, regex: ~r/.+/)
@@ -86,7 +86,7 @@ end
 
 defmodule SpectreOTPProfile.Agent do
   use Spectre.Agent, stack: SpectreOTPProfile.Stack, server: SpectreOTPProfile.App
-  skill(SpectreOTPProfile.Skill, as: :browser, governed: [:open])
+  activity(SpectreOTPProfile.Activity, as: :browser, governed: [:open])
 end
 
 defmodule SpectreOTPProfile do
@@ -135,7 +135,7 @@ defmodule SpectreOTPProfile do
     Enum.each(statements, &Ecto.Adapters.SQL.query!(Repo, &1, [], log: false))
 
     {:ok, %{up: statements}} =
-      Spectre.GAM.Ledger.Store.Postgres.migration_sql(table_prefix: "spectre_gam")
+      ExGAM.Ledger.Store.Postgres.migration_sql(table_prefix: "spectre_gam")
 
     Enum.each(statements, &Ecto.Adapters.SQL.query!(Repo, &1, [], log: false))
 
@@ -225,10 +225,10 @@ defmodule SpectreOTPProfile do
           drain()
         end
 
-        # Actual independent-Domain/Skill execution alongside the growing history.
+        # Actual independent-Domain/Activity execution alongside the growing history.
         cycle(client, personal, batch)
         {:ok, %{entries: page}} = Spectre.Server.approval_inbox(personal, limit: 10)
-        true = length(page) == 10
+        true = length(page) == min(10, batch * size + batch + 1)
         drain()
         [sample("batch_#{batch}", labels) | acc]
       end)
@@ -355,7 +355,7 @@ defmodule SpectreOTPProfile do
   end
 
   defp cycle(client, owner, n) do
-    {:ok, _} = Spectre.Server.input(client, "https://fixture.test/#{n}", skill: :browser)
+    {:ok, _} = Spectre.Server.input(client, "https://fixture.test/#{n}", activity: :browser)
 
     request =
       receive do
@@ -420,18 +420,18 @@ defmodule SpectreOTPProfile do
       |> Map.put(managed.gate, name <> ".gate")
       |> Map.put(gate.tasks, name <> ".gate_task_supervisor")
       |> Map.put(managed.domain, name <> ".domain")
-      |> skill_labels(state.skill_supervisor, name)
+      |> activity_labels(state.activity_mount_supervisor, name)
     end)
   end
 
-  defp skill_labels(labels, nil, _name), do: labels
+  defp activity_labels(labels, nil, _name), do: labels
 
-  defp skill_labels(labels, supervisor, name) do
+  defp activity_labels(labels, supervisor, name) do
     supervisor
     |> Supervisor.which_children()
-    |> Enum.reduce(Map.put(labels, supervisor, name <> ".skills"), fn
+    |> Enum.reduce(Map.put(labels, supervisor, name <> ".activitys"), fn
       {id, pid, _, _}, acc when is_pid(pid) ->
-        Map.put(acc, pid, name <> ".skill:" <> to_string(id))
+        Map.put(acc, pid, name <> ".activity:" <> to_string(id))
 
       _, acc ->
         acc
@@ -545,7 +545,7 @@ defmodule SpectreOTPProfile do
               {module, _, _} ->
                 module in [
                   Spectre.Server.Runtime,
-                  Spectre.GAM.Domain.Sequencer,
+                  ExGAM.Domain.Sequencer,
                   Spectre.Ledger.ServerStore.Postgres,
                   DBConnection.Connection
                 ]
@@ -607,7 +607,7 @@ defmodule SpectreOTPProfile do
       end)
 
     "# Isolated OTP profile\n\nOTP #{result.otp}, Elixir #{result.elixir}, #{result.schedulers} schedulers. " <>
-      "GAM storage: #{result.gam_storage}; payload store: #{result.payload_store}. #{result.batches * result.inbox_per_batch} synthetic inbox requests plus #{result.batches + 1} real two-Domain Skill approvals; " <>
+      "GAM storage: #{result.gam_storage}; payload store: #{result.payload_store}. #{result.batches * result.inbox_per_batch} synthetic inbox requests plus #{result.batches + 1} real two-Domain Activity approvals; " <>
       "#{result.elapsed_ms} ms. All process samples follow full GC. PostgreSQL rows retained: #{result.records}.\n\n" <>
       "| Phase | Processes | Process bytes | VM bytes |\n| --- | ---: | ---: | ---: |\n" <>
       Enum.join(lines, "\n") <>
