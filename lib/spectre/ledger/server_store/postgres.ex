@@ -20,6 +20,10 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
   is append-only; derived Domain records are also persisted with revision fencing.
   The live Domain retains authority roots and active work; archived records stay
   in PostgreSQL. Existing disk Domains are not migrated automatically.
+
+  Set `gam_compressed: true` to compress new canonical GAM batches when
+  the encoded result is smaller. The default is false. Both modes read
+  mixed history. This leaves coordination and projection rows unchanged.
   """
   use GenServer
   @behaviour Spectre.Server.Store
@@ -88,6 +92,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
       :query_timeout,
       :max_workers,
       :gam_table_prefix,
+      :gam_compressed,
       :rebuild_timeout
     ]
 
@@ -99,6 +104,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
              table_prefix: Keyword.get(opts, :gam_table_prefix, "spectre_gam")
            ),
          true <- byte_size(namespace.table_prefix) <= 46,
+         compressed when is_boolean(compressed) <- Keyword.get(opts, :gam_compressed, false),
          repo when is_atom(repo) and not is_nil(repo) <- opts[:repo],
          true <- Code.ensure_loaded?(repo) and function_exported?(repo, :transaction, 2),
          true <- Code.ensure_loaded?(@sql) and function_exported?(@sql, :query, 4),
@@ -108,6 +114,7 @@ defmodule Spectre.Ledger.ServerStore.Postgres do
          workers when is_integer(workers) and workers > 0 <- Keyword.get(opts, :max_workers, 16) do
       ledger_opts = [
         repo: repo,
+        compressed: compressed,
         schema: namespace.schema,
         table_prefix: namespace.table_prefix,
         query_opts: [timeout: timeout, log: false],

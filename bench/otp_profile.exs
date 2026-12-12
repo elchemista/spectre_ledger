@@ -147,7 +147,11 @@ defmodule SpectreOTPProfile do
 
     {:ok, runtime} =
       Spectre.Stack.Runtime.start_link(Stack,
-        packages: [spectre_ledger: [server_store: [backend: :postgres, repo: Repo]]]
+        packages: [
+          spectre_ledger: [
+            server_store: [backend: :postgres, repo: Repo, gam_compressed: compressed?()]
+          ]
+        ]
       )
 
     {public, private} = :crypto.generate_key(:eddsa, :ed25519)
@@ -279,6 +283,7 @@ defmodule SpectreOTPProfile do
       otp: System.otp_release(),
       elixir: System.version(),
       schedulers: System.schedulers_online(),
+      gam_compressed: compressed?(),
       gam_storage:
         if(System.get_env("PROFILE_GAM_STORAGE") == "disk", do: "disk", else: "ledger"),
       payload_store: if(file_payloads?(), do: "file", else: "inline"),
@@ -347,6 +352,8 @@ defmodule SpectreOTPProfile do
       external_bytes: Enum.reduce(files, 0, fn file, total -> total + File.stat!(file).size end)
     }
   end
+
+  defp compressed?, do: System.get_env("PROFILE_GAM_COMPRESSED") == "1"
 
   defp profile_storage(root, name) do
     if System.get_env("PROFILE_GAM_STORAGE") == "disk",
@@ -607,7 +614,7 @@ defmodule SpectreOTPProfile do
       end)
 
     "# Isolated OTP profile\n\nOTP #{result.otp}, Elixir #{result.elixir}, #{result.schedulers} schedulers. " <>
-      "GAM storage: #{result.gam_storage}; payload store: #{result.payload_store}. #{result.batches * result.inbox_per_batch} synthetic inbox requests plus #{result.batches + 1} real two-Domain Activity approvals; " <>
+      "GAM storage #{result.gam_storage}. PostgreSQL batch compression #{result.gam_compressed}. Payload store #{result.payload_store}. #{result.batches * result.inbox_per_batch} synthetic inbox requests plus #{result.batches + 1} real two-Domain Activity approvals. " <>
       "#{result.elapsed_ms} ms. All process samples follow full GC. PostgreSQL rows retained: #{result.records}.\n\n" <>
       "| Phase | Processes | Process bytes | VM bytes |\n| --- | ---: | ---: | ---: |\n" <>
       Enum.join(lines, "\n") <>

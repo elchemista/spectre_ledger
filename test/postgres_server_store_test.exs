@@ -399,11 +399,36 @@ defmodule SpectreLedger.PostgresServerStoreTest do
 
     assert {:error, :invalid_postgres_server_store} = Postgres.start_link(repo: nil)
 
+    assert {:error, :invalid_postgres_server_store} =
+             Postgres.start_link(repo: Repo, gam_compressed: :invalid)
+
     assert {:error, _} =
              Spectre.Ledger.DomainStore.migration_sql(table_prefix: "unsafe; DROP TABLE x")
 
     assert {:error, :domain_projection_prefix_too_long} =
              Spectre.Ledger.DomainStore.migration_sql(table_prefix: String.duplicate("x", 47))
+  end
+
+  test "compressed and plain canonical batches share one verifiable history", c do
+    compressed =
+      start_supervised!({ServerStore, Keyword.put(c.opts, :gam_compressed, true)},
+        id: :compressed
+      )
+
+    assert {:ok, plain} = ServerStore.gam_ledger(c.store)
+    assert {:ok, %{ledger: packed}} = ServerStore.gam_domain(compressed)
+    domain = "mixed-encoding"
+    payload = [%{"note" => String.duplicate("booking confirmed ", 500)}]
+    assert {:ok, 1} = History.append(plain, domain, "first", payload, 0, recorded_at: 1)
+    assert {:ok, 2} = History.append(packed, domain, "second", payload, 1, recorded_at: 2)
+    assert {:ok, 2} = History.append(plain, domain, "second", payload, 1, recorded_at: 2)
+    sql = ~s(SELECT encoded_entries FROM "#{c.table}_gam_batches" ORDER BY first_revision)
+    assert %{rows: [[first], [second]]} = SQL.query!(Repo, sql, [], log: false)
+    assert byte_size(second) < byte_size(first)
+    assert {:ok, snapshot} = History.load(plain, domain)
+    assert {:ok, ^snapshot} = History.load(packed, domain)
+    assert {:ok, _} = History.verify_snapshot(snapshot)
+    assert Enum.map(snapshot.entries, & &1.payload) == payload ++ payload
   end
 
   test "Domain projection updates roll back atomically and reject stale or uncommitted revisions",
